@@ -5,6 +5,8 @@ Application web professionnelle de **gestion d'affaires, études et chiffrage de
 **SRM Tanger-Tétouan-Al Hoceima · Direction Provinciale d'Ouezzane**
 Préparateur de l'application : **A. DARRAGE**
 
+![Aperçu](docs/screenshot.png)
+
 ---
 
 ## Fonctionnalités
@@ -75,11 +77,8 @@ Préparateur de l'application : **A. DARRAGE**
 ## Structure du projet
 
 ```
-etudes-lignes-mt-bt/
+etherapps-lignes-mt-bt/
 ├── index.html                  ← point d'entrée (structure de l'interface)
-├── manifest.webmanifest        ← PWA (installation, couleurs du thème)
-├── favicon.ico + assets/img/   ← icônes & logo officiel SRM-TTA
-├── Creer_Raccourci_Bureau.bat  ← raccourci Bureau (Windows)
 ├── assets/
 │   ├── css/
 │   │   └── main.css            ← styles complets (thèmes, layout, impression A4)
@@ -97,6 +96,8 @@ etudes-lignes-mt-bt/
 │   │       ├── jspdf.umd.min.js      (jsPDF — génération PDF)
 │   │       ├── pdf.min.js            (PDF.js — import de bordereaux)
 │   │       └── pdf.worker.min.js     (worker PDF.js)
+├── docs/
+│   └── screenshot.png          ← aperçu de l'application
 └── README.md
 ```
 
