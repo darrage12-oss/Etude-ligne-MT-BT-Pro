@@ -409,9 +409,12 @@ function cleanupLocalData(manual) {
         }
       });
     } catch (e) {}
-    // 3) caches de mise à jour du navigateur (Cache Storage)
+    // 3) caches de mise à jour du navigateur (Cache Storage) — en préservant
+    //    les caches du service worker de l'app (srm-app-*) qui assurent
+    //    l'invalidation automatique des anciennes versions (voir sw.js).
     if (typeof caches !== 'undefined' && caches && caches.keys) {
       caches.keys().then(ks => ks.forEach(kk => {
+        if (String(kk).indexOf('srm-app-') === 0) return; // SW : ne pas toucher
         try { caches.delete(kk); removed.push('cache:' + kk); } catch (e) {}
       })).catch(() => {});
     }
@@ -2664,11 +2667,12 @@ function renderSideNav() {
     ['docs', '5', 'Documents', 0, 'Documents clients & Mémos'],
     ['cat', '6', 'Base de Données', 0, 'Série des Prix & Bases de données des feuilles'],
     ['pv', '7', 'PV', 0, 'Procès-Verbaux de piquetage & récolement'],
-    ['recol', '8', 'Chiffrage', 0, 'Chiffrage & Attachement']
+    ['recol', '8', 'Chiffrage', 0, 'Chiffrage & Attachement'],
+    ['suivi', '9', "Etat d'avancement", 0, 'Suivi des projets grands comptes']
   ];
-  if (window.MU && MU.isAdmin()) tabs.push(['admin', '9', 'Administration', 0, 'Administration & Consolidation']);
+  if (window.MU && MU.isAdmin()) tabs.push(['admin', '10', 'Administration', 0, 'Administration & Consolidation']);
   const curTabIdx = Math.max(0, tabs.findIndex(t => t[0] === tab));
-  const NAV_ICONS = { projet: '💼', piq: '📐', bord: '🗂️', prest: '📌', docs: '📁', cat: '📊', recol: '🧮', admin: '🛡️', pv: '📜' };
+  const NAV_ICONS = { projet: '💼', piq: '📐', bord: '🗂️', prest: '📌', docs: '📁', cat: '📊', recol: '🧮', admin: '🛡️', pv: '📜', suivi: '📈' };
   sideTabs.innerHTML = tabs.map((t, i) => `
     <button type="button" class="tab ${tab === t[0] ? 'on' : ''}" data-t="${t[0]}" title="${esc(t[4])}" aria-current="${i === curTabIdx ? 'step' : 'false'}">
       <span class="nav-ico">${NAV_ICONS[t[0]] || '▸'}</span>
@@ -2797,8 +2801,15 @@ function render() {
     }
   }
 
+  if (tab === 'suivi') {
+    m.innerHTML = `<div class="card pane" id="pane"></div>`;
+    paneSuivi($('#pane'));
+    setTimeout(applyFitZoom, 60);
+    return;
+  }
+
   if (mode === 'affaires') {
-    renderAffaires();
+    try { renderAffaires(); } catch (renduErr) { console.error('[RENDU] liste des affaires', renduErr); }
     return;
   }
 
@@ -2813,29 +2824,241 @@ function render() {
 
   m.innerHTML = `<div class="card pane" id="pane"></div>`;
 
-  $('#saveBtn').onclick = () => { saveStorage(); saveCatalogStorage(false); toast('✅ Dossier et Série des Prix enregistrés définitivement'); };
-  const actHdrBtn = $('#actAllAffHeader');
-  if (actHdrBtn) actHdrBtn.onclick = () => actualiserToutesLesAffaires(true);
-  $('#xlsx').onclick = exportXlsx;
-  $('#expJ').onclick = exportJson;
-  $('#dupP').onclick = dupP;
-  $('#delP').onclick = askDel;
+  try {
+    $('#saveBtn').onclick = () => { saveStorage(); saveCatalogStorage(false); toast('✅ Dossier et Série des Prix enregistrés définitivement'); };
+    const actHdrBtn = $('#actAllAffHeader');
+    if (actHdrBtn) actHdrBtn.onclick = () => actualiserToutesLesAffaires(true);
+    $('#xlsx').onclick = exportXlsx;
+    $('#expJ').onclick = exportJson;
+    $('#dupP').onclick = dupP;
+    $('#delP').onclick = askDel;
 
-  const paneEl = $('#pane');
-  if (tab === 'projet') paneProjet(paneEl);
-  else if (tab === 'piq') panePiq(paneEl);
-  else if (tab === 'bord') paneBord(paneEl);
-  else if (tab === 'prest') panePrest(paneEl);
-  else if (tab === 'docs') paneDocs(paneEl);
-  else if (tab === 'cat') paneCat(paneEl);
-  else if (tab === 'pv' && window.panePV) window.panePV(paneEl);
-  else if (tab === 'recol') paneRecol(paneEl);
+    const paneEl = $('#pane');
+    if (tab === 'projet') paneProjet(paneEl);
+    else if (tab === 'piq') panePiq(paneEl);
+    else if (tab === 'bord') paneBord(paneEl);
+    else if (tab === 'prest') panePrest(paneEl);
+    else if (tab === 'docs') paneDocs(paneEl);
+    else if (tab === 'cat') paneCat(paneEl);
+    else if (tab === 'pv' && window.panePV) window.panePV(paneEl);
+    else if (tab === 'recol') paneRecol(paneEl);
 
-  // Section Affaire : vue unique & globale — KPI en tête + sections en grille 2 colonnes
-  if (tab === 'projet') {
-    paneEl.insertAdjacentHTML('afterbegin', renderKpiStrip());
-    groupAccSections(paneEl);
+    // Section Affaire : vue unique & globale — KPI en tête + sections en grille 2 colonnes
+    if (tab === 'projet') {
+      paneEl.insertAdjacentHTML('afterbegin', renderKpiStrip());
+      groupAccSections(paneEl);
+    }
+  } catch (renduErr) {
+    // Filet de sécurité : une erreur d'affichage ne doit jamais bloquer l'application
+    console.error('[RENDU] erreur d\'affichage', renduErr);
+    toast('⚠️ Erreur d\'affichage — retour à la liste des affaires');
+    mode = 'affaires';
+    try { renderAffaires(); } catch (e2) { console.error('[RENDU] liste des affaires', e2); }
   }
+}
+
+/* ===== Module « Etat d'avancement » — Suivi des projets grands comptes =====
+   Colonnes synchronisées automatiquement depuis la base des affaires :
+   DP (province) · Client / raison sociale (nom client) · Projet (objet) ·
+   Commune / adresse du projet. Les autres colonnes sont saisies
+   manuellement et enregistrées dans l'affaire (data.suivi) à la frappe.
+   Export Excel = ordre et structure exacts du modèle utilisateur. */
+const SUIVI_COLS = [
+  'DP', 'Client / raison sociale', 'Nature', 'Projet', 'Date de réception',
+  'Commune / adresse du projet', 'Interlocuteur clé', 'Téléphone', 'E-mail',
+  'Service concerné', "Etat d'avancement"
+];
+
+function suiviAffRows() {
+  return (window.MU ? MU.filterPlist(plist) : plist).map(x => {
+    const d = x.data || {};
+    const i = d.info || {};
+    const s = d.suivi || {};
+    return {
+      id: x.id,
+      dp: i.province || '',
+      client: i.destinataire || i.intitulePartenaire || i.client || '',
+      nature: s.nature || '',
+      projet: i.objet || x.name || '',
+      dateRecep: s.dateRecep || '',
+      commune: i.commune || i.adresseCorresp || i.village || '',
+      interlocuteur: s.interlocuteur || '',
+      tel: s.tel || '',
+      email: s.email || '',
+      service: s.service || '',
+      etat: s.etat || ''
+    };
+  });
+}
+
+function suiviRowHtml(r) {
+  const sync = (v, tip) => `<td class="syc" title="${esc(tip)}"><span class="syc-ic">🔗</span>${esc(v) || '<i style="opacity:.45">—</i>'}</td>`;
+  return `<tr>
+    ${sync(r.dp, 'Synchronisé depuis la fiche affaire — Province')}
+    <td class="syc" title="Synchronisé depuis la fiche affaire — Nom client (cliquer pour ouvrir l'affaire)" data-open="${esc(r.id)}" style="cursor:pointer"><span class="syc-ic">🔗</span>${esc(r.client) || '<i style="opacity:.45">—</i>'}</td>
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:nature" value="${esc(r.nature)}" placeholder="Ex : Electrification BT, Branchement HTA…"></td>
+    ${sync(r.projet, 'Synchronisé depuis la fiche affaire — Objet')}
+    <td class="c"><input type="date" class="sui-inp c" data-suivi="${esc(r.id)}:dateRecep" value="${esc(r.dateRecep)}" title="Date de réception"></td>
+    ${sync(r.commune, 'Synchronisé depuis la fiche affaire — Commune / adresse')}
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:interlocuteur" value="${esc(r.interlocuteur)}" placeholder="Nom / fonction…"></td>
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:tel" value="${esc(r.tel)}" inputmode="tel" placeholder="06…"></td>
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:email" value="${esc(r.email)}" placeholder="courriel@…"></td>
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:service" value="${esc(r.service)}" list="dlService" placeholder="HTA / BT…"></td>
+    <td><input class="sui-inp" data-suivi="${esc(r.id)}:etat" value="${esc(r.etat)}" list="dlEtat" placeholder="Etat d'avancement…"></td>
+  </tr>`;
+}
+
+function paneSuivi(root) {
+  const rows = suiviAffRows();
+  root.innerHTML = `
+    <div class="sui-wrap">
+      <div class="sui-head">
+        <div>
+          <div class="sui-title">📈 <b>État d'avancement</b> — Suivi des projets grands comptes</div>
+          <div class="sui-sub">Colonnes 🔗 synchronisées automatiquement depuis la base des affaires · champs ✎ complétés manuellement et enregistrés à la saisie</div>
+        </div>
+        <div class="sui-actions">
+          <input type="search" id="suiSearch" class="sui-inp" style="width:250px" placeholder="🔍 Rechercher un projet…">
+          <button type="button" class="btn pri" id="suiExport">📊 Exporter Excel</button>
+        </div>
+      </div>
+      <div class="sui-scroll">
+        <table class="sui-tbl">
+          <thead><tr>${SUIVI_COLS.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+          <tbody id="suiBody">${rows.length ? rows.map(suiviRowHtml).join('') : `<tr><td colspan="${SUIVI_COLS.length}" style="text-align:center;opacity:.7;padding:22px">Aucune affaire enregistrée — créez une affaire depuis l'onglet « Affaire ».</td></tr>`}</tbody>
+        </table>
+      </div>
+      <div class="sui-foot">${rows.length} projet(s) · 🔗 colonne synchronisée depuis la fiche affaire · ✎ champ manuel enregistré automatiquement · l'export Excel reprend l'ordre exact du modèle</div>
+    </div>
+    <datalist id="dlService"><option>HTA</option><option>BT</option><option>HTA/BT</option><option>MT/BT</option></datalist>
+    <datalist id="dlEtat">
+      <option>En cours de traitement au niveau DP</option>
+      <option>Devis transmis au Client</option>
+      <option>Etude en cours</option>
+      <option>Dossier transmis au Client</option>
+      <option>Travaux réalisés</option>
+      <option>Récolement effectué</option>
+      <option>Dossier clôturé</option>
+    </datalist>`;
+
+  /* --- saisie manuelle : enregistrement automatique dans l'affaire (data.suivi) --- */
+  let suiSaveT = 0;
+  const saveField = (inp) => {
+    const parts = String(inp.getAttribute('data-suivi') || '').split(':');
+    const id = parts[0], field = parts[1];
+    if (!id || !field) return;
+    const rec = plist.find(x => x.id === id);
+    if (!rec) return;
+    rec.data = rec.data || {};
+    rec.data.suivi = rec.data.suivi || {};
+    rec.data.suivi[field] = inp.value;
+    const tr = inp.closest('tr');
+    if (tr) tr.setAttribute('data-hay', ((tr.textContent || '') + ' ' + [...tr.querySelectorAll('input')].map(i2 => i2.value).join(' ')).toLowerCase());
+    clearTimeout(suiSaveT);
+    suiSaveT = setTimeout(() => saveStorage(), 400);
+  };
+  root.addEventListener('input', e => {
+    const inp = e.target && e.target.closest ? e.target.closest('input[data-suivi]') : null;
+    if (inp) saveField(inp);
+  });
+  root.addEventListener('change', e => {
+    const inp = e.target && e.target.closest ? e.target.closest('input[data-suivi]') : null;
+    if (inp) { saveField(inp); clearTimeout(suiSaveT); saveStorage(); }
+  });
+
+  /* --- recherche instantanée --- */
+  const search = root.querySelector('#suiSearch');
+  if (search) search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    root.querySelectorAll('#suiBody tr').forEach(tr2 => {
+      const hay = ((tr2.textContent || '') + ' ' + [...tr2.querySelectorAll('input')].map(i3 => i3.value).join(' ')).toLowerCase();
+      if (tr2.querySelector('input')) tr2.style.display = (!q || hay.includes(q)) ? '' : 'none';
+    });
+  };
+
+  /* --- ouvrir l'affaire depuis la colonne Client --- */
+  root.addEventListener('click', e => {
+    const cell = e.target && e.target.closest ? e.target.closest('[data-open]') : null;
+    if (!cell) return;
+    const rec = plist.find(x => x.id === cell.getAttribute('data-open'));
+    if (rec && rec.data) { tab = 'projet'; openP(rec.data); }
+  });
+
+  /* --- export Excel (modèle exact) --- */
+  const btn = root.querySelector('#suiExport');
+  if (btn) btn.onclick = () => exportSuiviXlsx();
+}
+
+function exportSuiviXlsx() {
+  const rows = suiviAffRows();
+  const data = rows.map(r => [
+    r.dp, r.client, r.nature, r.projet, fd(r.dateRecep),
+    r.commune, r.interlocuteur, r.tel, r.email, r.service, r.etat
+  ]);
+  const fname = 'Suivi_Projets_Grands_Comptes_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+  const done = () => toast('📊 Export Excel généré (' + rows.length + ' projet(s), modèle exact)');
+  if (window.JSZip) {
+    buildSuiviXlsxStyled(data).then(blob => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      done();
+    }).catch(() => exportSuiviXlsxFallback(data, fname, done));
+  } else {
+    exportSuiviXlsxFallback(data, fname, done);
+  }
+}
+
+function exportSuiviXlsxFallback(data, fname, done) {
+  if (typeof XLSX === 'undefined') { toast('Bibliothèque Excel non chargée'); return; }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([SUIVI_COLS, ...data]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Suivi projets grands comptes');
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = fname;
+  a.click();
+  if (done) done();
+}
+
+function xescSui(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+}
+function colL(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+
+/* XLSX stylé construit à la main (JSZip) : en-têtes marine/blanc + grille +
+   largeurs + filtres automatiques + volet figé = structure exacte du modèle */
+function buildSuiviXlsxStyled(data) {
+  const heads = SUIVI_COLS;
+  const nRows = data.length + 1;
+  const cellXml = (r, c, v, st) => `<c r="${colL(c)}${r}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xescSui(v)}</t></is></c>`;
+  let rowsXml = `<row r="1" ht="30" customHeight="1">${heads.map((h, c) => cellXml(1, c + 1, h, 1)).join('')}</row>`;
+  data.forEach((row, ri) => {
+    const r = ri + 2;
+    rowsXml += `<row r="${r}" ht="26" customHeight="1">${row.map((v, c) => cellXml(r, c + 1, v == null ? '' : v, c === 4 ? 3 : 2)).join('')}</row>`;
+  });
+  const widths = [12, 28, 16, 52, 16, 30, 22, 16, 24, 16, 32];
+  const colsXml = widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+  const sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols>' + colsXml + '</cols><sheetData>' + rowsXml + '</sheetData><autoFilter ref="A1:K' + nRows + '"/></worksheet>';
+  const stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF223350"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF9CA3AF"/></left><right style="thin"><color rgb="FF9CA3AF"/></right><top style="thin"><color rgb="FF9CA3AF"/></top><bottom style="thin"><color rgb="FF9CA3AF"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Suivi projets grands comptes" sheetId="1" r:id="rId1"/></sheets></workbook>';
+  const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+  const rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+  const ctXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
+  const zip = new window.JSZip();
+  zip.file('[Content_Types].xml', ctXml);
+  zip.folder('_rels').file('.rels', rootRels);
+  const xl = zip.folder('xl');
+  xl.file('workbook.xml', wbXml);
+  xl.folder('_rels').file('workbook.xml.rels', wbRels);
+  xl.file('styles.xml', stylesXml);
+  xl.folder('worksheets').file('sheet1.xml', sheetXml);
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 /* ===== Onglet 1 : Projet & Données techniques ===== */
@@ -8774,8 +8997,15 @@ if (impFEl) {
     if (!f) return;
     const rd = new FileReader();
     rd.onload = () => {
+      let o = null;
       try {
-        const o = JSON.parse(rd.result);
+        o = JSON.parse(rd.result);
+      } catch (parseErr) {
+        console.error('[IMPORT] JSON illisible', parseErr);
+        toast('❌ Fichier illisible : ce n\'est pas un fichier JSON valide');
+        return;
+      }
+      try {
         // Propriétaire des affaires importées : pour un compte standard, l'utilisateur courant
         // (« importer dans mon compte » — sinon les affaires resteraient invisibles) ;
         // pour un admin, le propriétaire du fichier est conservé.
@@ -8785,54 +9015,69 @@ if (impFEl) {
         const normImportedItem = (it) => {
           if (!it || typeof it !== 'object') return null;
           if (it.data && (it.data.info || it.data.bord)) {
-            return { id: it.id || uid(), name: it.name || (it.data.info && (it.data.info.demande || it.data.info.objet)) || 'Dossier importé', upd: it.upd || Date.now(), owner: impOwner(it.owner), data: it.data };
+            const d = it.data;
+            if (!d.id) d.id = it.id || uid();
+            return { id: it.id || d.id, name: it.name || (d.info && (d.info.demande || d.info.objet)) || 'Dossier importé', upd: it.upd || Date.now(), owner: impOwner(it.owner), data: d };
           }
           if (it.info || it.bord) {
-            return { id: it.id || uid(), name: it.name || (it.info && (it.info.demande || it.info.objet)) || 'Dossier importé', upd: it.upd || Date.now(), owner: impOwner(it.owner), data: it };
+            if (!it.id) it.id = uid();
+            return { id: it.id, name: it.name || (it.info && (it.info.demande || it.info.objet)) || 'Dossier importé', upd: it.upd || Date.now(), owner: impOwner(it.owner), data: it };
           }
           return null;
         };
-        // Accepte : sauvegarde complète (tableau), enveloppe {plist|projects|affaires:[...]}, ou dossier unique (info/bord)
+        // Accepte STRICTEMENT les formats exportés par l'application :
+        // sauvegarde complète (tableau plist), enveloppe {plist|items|projects|affaires:[...]}, ou affaire unique (info/bord)
         const importArr = Array.isArray(o) ? o
           : (o && typeof o === 'object' && (Array.isArray(o.plist) ? o.plist
             : (Array.isArray(o.items) ? o.items
               : (Array.isArray(o.projects) ? o.projects
                 : (Array.isArray(o.affaires) ? o.affaires : null)))));
+        const single = (!importArr && o && typeof o === 'object' && (o.info || o.bord)) ? o : null;
+        if (!importArr && !single) {
+          toast('❌ Format non reconnu — attendu : un fichier exporté par l\'application (sauvegarde .json ou affaire .json)');
+          return;
+        }
+        let added = 0, updated = 0, firstImported = null, importedName = '';
         if (importArr) {
-          // Import de TOUT le projet (fusion) : le fichier gagne sur les affaires de même id, les autres sont conservées.
-          let added = 0, updated = 0, firstImported = null;
-          importArr.map(normImportedItem).filter(Boolean).forEach(it => {
+          // Import de la sauvegarde complète (fusion) : le fichier gagne sur les affaires de même id, les autres sont conservées.
+          const items = importArr.map(normImportedItem).filter(Boolean);
+          if (!items.length) {
+            toast('❌ Aucune affaire exploitable dans ce fichier');
+            return;
+          }
+          items.forEach(it => {
             if (!firstImported) firstImported = it;
             const idx = plist.findIndex(x => x && x.id === it.id);
             if (idx >= 0) { plist[idx] = it; updated++; } else { plist.push(it); added++; }
           });
-          saveStorage();
+          importedName = (firstImported && (firstImported.name || (firstImported.data && firstImported.data.name))) || '';
+        } else {
+          // Import d'une affaire individuelle (nouvel identifiant)
+          const o2 = single;
+          o2.id = uid();
+          { const _nm = o2.info && (o2.info.demande || o2.info.objet); if (_nm) o2.name = String(_nm).trim(); }
+          firstImported = { id: o2.id, name: o2.name || (o2.info && o2.info.objet) || 'Dossier importé', upd: Date.now(), owner: impMeId, data: o2 };
+          plist.unshift(firstImported);
+          added = 1;
+          importedName = o2.name || '';
+        }
+        saveStorage();
+        // Affichage isolé : un échec de rendu ne doit JAMAIS invalider un import pourtant réussi
+        try {
           if (firstImported) openP(firstImported.data);
           else if (plist.length) openP(plist[0].data || plist[0]);
           renderList();
           render();
-          toast(`Projet importé : ${added} affaire(s) ajoutée(s), ${updated} mise(s) à jour`);
-        } else if (o && (o.info || o.bord)) {
-          // Import d'une affaire individuelle
-          o.id = uid();
-          { const _nm = o.info && (o.info.demande || o.info.objet); if (_nm) o.name = String(_nm).trim(); }
-          plist.unshift({
-            id: o.id,
-            name: o.name || (o.info && o.info.objet) || 'Dossier importé',
-            upd: Date.now(),
-            owner: impMeId,
-            data: o
-          });
-          saveStorage();
-          openP(o);
-          renderList();
-          render();
-          toast(`Affaire "${o.info?.num || o.name}" importée avec succès`);
-        } else {
-          throw new Error('Format invalide');
+        } catch (uiErr) {
+          console.error('[IMPORT] rendu après import', uiErr);
+          try { mode = 'affaires'; renderList(); render(); } catch (e2) { console.error('[IMPORT] rendu de secours', e2); }
+          toast('✅ Données importées : ' + added + ' affaire(s) ajoutée(s), ' + updated + ' mise(s) à jour — liste actualisée');
+          return;
         }
+        toast('✅ Import réussi : ' + added + ' affaire(s) ajoutée(s), ' + updated + ' mise(s) à jour' + (importedName ? ' — « ' + importedName + ' »' : ''));
       } catch (err) {
-        toast('Fichier non reconnu ou format incorrect');
+        console.error('[IMPORT] erreur', err);
+        toast('❌ Erreur pendant l\'import : ' + ((err && err.message) || 'inconnue'));
       }
     };
     rd.readAsText(f);

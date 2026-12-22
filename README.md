@@ -94,7 +94,7 @@ etherapps-lignes-mt-bt/
 │   │       ├── jspdf.umd.min.js      (jsPDF — génération PDF)
 │   │       ├── pdf.min.js            (PDF.js — import de bordereaux)
 │   │       └── pdf.worker.min.js     (worker PDF.js)
-├── .nojekyll + 404.html       ← déploiement GitHub Pages
+├── .nojekyll · 404.html · sw.js ← déploiement GitHub Pages + cache auto
 └── README.md
 ```
 
@@ -255,6 +255,11 @@ Les blocs fonctionnels de la barre latérale (Retour/Avancé, sélection d'affai
 - ⚠️ Si une ancienne version reste affichée après une nouvelle mise en ligne : **Ctrl + F5**
    (GitHub Pages met en cache ~10 minutes) — le cache-busting `?v=` des fichiers de code
    force le rechargement dès que `index.html` est à jour.
+- **Stratégie de cache (sw.js)** : le HTML est chargé « réseau d'abord » → chaque
+  rafraîchissement récupère la **dernière version** ; les anciens caches sont
+  **supprimés automatiquement** à chaque nouvelle version ; les **données
+  utilisateur (localStorage) ne sont jamais supprimées**. À chaque mise en ligne,
+  mettre à jour `VERSION` dans `sw.js` et les `?v=` (index.html + sw.js).
 - L'historique de développement (captures d'écran, sauvegardes de code) a été retiré du projet ;
   il reste consultable dans `sauvegarde-projet-complet-avec-docs.zip` (à côté du projet —
   **ne pas** le téléverser dans le dépôt).
