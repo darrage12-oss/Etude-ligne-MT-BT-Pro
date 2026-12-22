@@ -5,8 +5,6 @@ Application web professionnelle de **gestion d'affaires, études et chiffrage de
 **SRM Tanger-Tétouan-Al Hoceima · Direction Provinciale d'Ouezzane**
 Préparateur de l'application : **A. DARRAGE**
 
-![Aperçu](docs/screenshot.png)
-
 ---
 
 ## Fonctionnalités
@@ -96,8 +94,7 @@ etherapps-lignes-mt-bt/
 │   │       ├── jspdf.umd.min.js      (jsPDF — génération PDF)
 │   │       ├── pdf.min.js            (PDF.js — import de bordereaux)
 │   │       └── pdf.worker.min.js     (worker PDF.js)
-├── docs/
-│   └── screenshot.png          ← aperçu de l'application
+├── .nojekyll + 404.html       ← déploiement GitHub Pages
 └── README.md
 ```
 
@@ -246,6 +243,21 @@ Les blocs fonctionnels de la barre latérale (Retour/Avancé, sélection d'affai
   `Total TTC` = accents de design) et le **logo officiel** (image bitmap).
 - **Garde-fous** : papiers PV / aperçus d'impression / carnets imprimés / filigranes
   restent **blancs** (contre-pieds explicitement réaffirmés en fin de couche CSS).
+
+## Déploiement GitHub Pages
+- Le dossier est **prêt à téléverser** : **27 fichiers** (limite web GitHub = 100), chemins
+  **100 % relatifs**, `manifest.webmanifest` compatible sous-dossier (`start_url: "."`),
+  `.nojekyll` (désactive Jekyll) et `404.html` (redirection) inclus.
+- 1) Dépôt GitHub → **Add file → Upload files** → glisser-déposer le dossier complet **en une seule fois**.
+- 2) **Settings → Pages → Deploy from a branch** → branche `main`, dossier `/ (root)` → Save.
+- 3) Ouvrir `https://<utilisateur>.github.io/<nom-du-depot>/` — le **rafraîchissement (F5)**
+   fonctionne et **conserve les données** (stockage local du navigateur).
+- ⚠️ Si une ancienne version reste affichée après une nouvelle mise en ligne : **Ctrl + F5**
+   (GitHub Pages met en cache ~10 minutes) — le cache-busting `?v=` des fichiers de code
+   force le rechargement dès que `index.html` est à jour.
+- L'historique de développement (captures d'écran, sauvegardes de code) a été retiré du projet ;
+  il reste consultable dans `sauvegarde-projet-complet-avec-docs.zip` (à côté du projet —
+  **ne pas** le téléverser dans le dépôt).
 
 ## Notes
 
